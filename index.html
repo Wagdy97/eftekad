@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>الافتقاد العام</title>
+<meta name="theme-color" content="#17324D">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="الافتقاد">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+<script>
+/* الآيفون بيحفظ الرابط كامل على الشاشة الرئيسية لو مفيش manifest، وده بيخليه يفتح من غير كود */
+if(!/iPhone|iPad|iPod/.test(navigator.userAgent)&&!(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)){var l=document.createElement('link');l.rel='manifest';l.href='manifest.webmanifest';document.head.appendChild(l)}
+</script>
+</head>
+<body>
+<div id="app"></div>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

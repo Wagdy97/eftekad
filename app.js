@@ -1,0 +1,406 @@
+(function () {
+  'use strict';
+  var C = self.Core, S = C.store, app = document.getElementById('app');
+  var COL = { '3': '#1F5FA8', '4': '#A8481F', '5': '#2F7A3F', '7': '#7A3B86' }, MORE = ['#8A5A00', '#0F6E74', '#8C2F4B', '#4A4F9C'];
+  var st = { snap: null, q: [], me: '', cfg: null, at: 0, bad: [], areas: [], fams: {}, vis: {}, err: '', busy: false };
+  var stack = [{ v: 'home' }], dirty = false, install = null, fatherList = [];
+
+  /* ---------- أدوات ---------- */
+  function h(t, a) {
+    var e = document.createElement(t); a = a || {};
+    Object.keys(a).forEach(function (k) {
+      var v = a[k]; if (v == null || v === false) return;
+      if (k === 'on') Object.keys(v).forEach(function (n) { e.addEventListener(n, v[n]); });
+      else if (k === 'cls') e.className = v; else if (k === 'val') e.value = v; else e.setAttribute(k, v === true ? '' : v);
+    });
+    for (var i = 2; i < arguments.length; i++) add(e, arguments[i]);
+    return e;
+  }
+  function add(e, c) { if (c == null || c === false) return; if (Array.isArray(c)) c.forEach(function (x) { add(e, x); }); else e.appendChild(c.nodeType ? c : document.createTextNode(ar(c))); }
+  function btn(text, cls, fn) { return h('button', { type: 'button', cls: cls, on: { click: fn } }, text); }
+  function norm(s) { return String(s || '').toLowerCase().replace(/[\u064B-\u0652\u0640]/g, '').replace(/[إأآ]/g, 'ا').replace(/[ىئ]/g, 'ي').replace(/ة/g, 'ه').replace(/ؤ/g, 'و').replace(/[٠-٩]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }).replace(/\s+/g, ' ').trim(); }
+  function west(s) { return String(s).replace(/[٠-٩]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }); }
+  function ar(s) { return String(s).replace(/[0-9]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'[d]; }); }
+  function arabize(i) { var v = ar(i.value); if (v !== i.value) { var a = i.selectionStart, b = i.selectionEnd; i.value = v; try { i.setSelectionRange(a, b); } catch (e) {} } }
+  function rnd() { return Date.now().toString(36).slice(-5) + Math.random().toString(36).slice(2, 6); }
+  function two(n) { return (n < 10 ? '0' : '') + n; }
+  function dstr(d) { return two(d.getDate()) + '/' + two(d.getMonth() + 1) + '/' + d.getFullYear(); }
+  function dkey(s) { var m = String(s || '').split('/'); return m.length === 3 ? m[2] + m[1] + m[0] : ''; }
+  function ddate(s) { var m = String(s).split('/'); return new Date(+m[2], m[1] - 1, +m[0]); }
+  function count(n, one, dual, few, many) { return n === 1 ? one : n === 2 ? dual : n <= 10 && n > 2 ? n + ' ' + few : n + ' ' + many; }
+  function nFam(n) { return n === 0 ? 'مفيش أسر' : count(n, 'أسرة واحدة', 'أسرتين', 'أسر', 'أسرة'); }
+  function nPer(n) { return count(n, 'فرد واحد', 'فردين', 'أفراد', 'فرد'); }
+  function ago(s) {
+    if (!dkey(s)) return s;
+    var t = new Date(); t.setHours(0, 0, 0, 0);
+    var d = Math.round((t - ddate(s)) / 864e5);
+    if (d <= 0) return 'النهارده'; if (d === 1) return 'امبارح';
+    if (d < 11) return 'من ' + count(d, '', 'يومين', 'أيام', 'يوم');
+    if (d < 45) return 'من ' + count(Math.max(2, Math.round(d / 7)), 'أسبوع', 'أسبوعين', 'أسابيع', 'أسبوع');
+    if (d < 360) return 'من ' + count(Math.max(2, Math.round(d / 30)), 'شهر', 'شهرين', 'شهور', 'شهر');
+    return 'من ' + count(Math.round(d / 365) || 1, 'سنة', 'سنتين', 'سنين', 'سنة');
+  }
+  function age(b) {
+    var m = String(b).match(/^(?:(?:(\d\d)\/)?(\d\d)\/)?(\d{4})$/); if (!m) return '';
+    var n = new Date(), y = n.getFullYear() - m[3];
+    if (m[2] && (n.getMonth() + 1 < +m[2] || (n.getMonth() + 1 === +m[2] && m[1] && n.getDate() < +m[1]))) y--;
+    return y < 0 || y > 115 ? '' : y === 0 ? 'أقل من سنة' : count(y, 'سنة', 'سنتين', 'سنين', 'سنة');
+  }
+  function num(s) { var m = String(s).match(/\d+/); return m ? +m[0] : 99999; }
+  function color(id) { var i = st.areas.map(function (a) { return a.id; }).filter(function (x) { return !COL[x]; }).indexOf(id); return COL[id] || MORE[Math.max(i, 0) % MORE.length]; }
+
+  /* ---------- البيانات: نسخة الشيت + التعديلات اللي لسه مستنية ---------- */
+  function build() {
+    var K = C.KEYS, areas = [], fams = {}, pers = {}, vis = {};
+    ((st.snap && st.snap.data.areas) || []).forEach(function (a) {
+      var A = { id: a.id, name: a.name.replace(/^[^-]*-\s*/, ''), fams: [] }; areas.push(A);
+      a.rows.forEach(function (r) {
+        var o = {}; K.forEach(function (k, i) { o[k] = west(r[i] || ''); });
+        var f = fams[o.fid];
+        if (!f) { f = fams[o.fid] = { fid: o.fid, area: a.id, p: [], last: o.last, by: o.by }; C.FAM.forEach(function (k) { f[k] = o[k]; }); A.fams.push(f); }
+        var p = { pid: o.pid, fid: o.fid }; C.PER.forEach(function (k) { p[k] = o[k]; }); f.p.push(p); pers[p.pid] = p;
+      });
+    });
+    ((st.snap && st.snap.data.visits) || []).forEach(function (v) { (vis[v[1]] = vis[v[1]] || []).push({ id: v[0], date: v[2], by: v[3], note: v[4] }); });
+    st.q.forEach(function (o) {
+      var f = fams[o.fid], p = pers[o.pid];
+      if (o.t === 'per' && p) Object.assign(p, o.ch);
+      else if (o.t === 'fam' && f) Object.assign(f, o.ch);
+      else if (o.t === 'add' && f && !p) { p = Object.assign({ pid: o.pid, fid: o.fid }, o.v); f.p.push(p); pers[o.pid] = p; }
+      else if (o.t === 'newfam' && !f) {
+        var A = areas.filter(function (a) { return a.id === o.area; })[0]; if (!A) return;
+        f = fams[o.fid] = { fid: o.fid, area: o.area, p: [], last: '', by: '' }; C.FAM.forEach(function (k) { f[k] = o.v[k] || ''; }); f.status = f.status || 'ساكنين';
+        p = { pid: o.pid, fid: o.fid }; C.PER.forEach(function (k) { p[k] = o.v[k] || ''; }); f.p.push(p); pers[o.pid] = p; A.fams.push(f);
+      } else if (o.t === 'del' && p) { f = fams[p.fid]; f.p = f.p.filter(function (x) { return x.pid !== o.pid; }); delete pers[o.pid]; }
+      else if (o.t === 'visit' && f) {
+        var l = vis[o.fid] = vis[o.fid] || []; if (!l.some(function (x) { return x.id === o.vid; })) l.push({ id: o.vid, date: o.date, by: o.by, note: o.note });
+        if (dkey(o.date) >= dkey(f.last)) { f.last = o.date; f.by = o.by; }
+      }
+    });
+    var fl = {};
+    Object.keys(pers).forEach(function (k) { var x = pers[k].father; if (x) fl[x] = (fl[x] || 0) + 1; });
+    fatherList = Object.keys(fl).sort(function (a, b) { return fl[b] - fl[a]; });
+    Object.keys(fams).forEach(function (k) {
+      var f = fams[k]; if (!f.p.length) return;
+      f.hay = norm([f.street, f.parent, f.mark, f.house && 'منزل ' + f.house, f.fnote, f.land].concat(f.p.map(function (p) { return [p.name, p.phone, p.phone2, p.father].join(' '); })).join(' '));
+      f.tight = f.hay.replace(/ /g, '');
+    });
+    st.areas = areas; st.fams = fams; st.vis = vis;
+  }
+  function head(f) { return f.p.filter(function (p) { return p.name && p.name !== 'الاسم غير مكتوب'; })[0] || f.p[0] || { name: '' }; }
+  function streets(A) {
+    var m = {}, o = [];
+    A.fams.forEach(function (f) { var k = f.street + '|' + f.parent; if (!m[k]) { m[k] = { k: k, street: f.street, parent: f.parent, fams: [] }; o.push(m[k]); } m[k].fams.push(f); });
+    return o;
+  }
+  function sp(s) { return String(s).replace(/(\d)([\u0621-\u064a])/g, '$1 $2').replace(/([\u0621-\u064a])(\d)/g, '$1 $2'); }
+  function flat(f) { return [f.floor && (/\d|^ار|^أر|^ال[أا]ر/.test(f.floor) ? 'الدور ' : '') + sp(f.floor), f.apt && (/^\d|^.{1,3}$/.test(f.apt) ? 'الشقة ' : '') + sp(f.apt)].filter(Boolean).join('، '); }
+  function streetName(s) { return /^(حارة|شارع|مسجد|مدرسة|عطفة)/.test(s) ? s : 'شارع ' + s; }
+
+  async function save(op, msg) {
+    op.id = rnd() + rnd(); op.by = st.me; op.at = Date.now();
+    try { await S.push(op); } catch (e) { alertBox('التعديل متحفظش. مساحة الموبايل ممكن تكون مليانة.'); return false; }
+    st.q = await S.queue(); build(); toast(msg); sync();
+    if (navigator.serviceWorker && 'SyncManager' in self) navigator.serviceWorker.ready.then(function (r) { return r.sync.register('eftekad'); }).catch(function () {});
+    return true;
+  }
+  async function reload() { st.snap = await S.get('snap'); st.q = await S.queue(); st.at = (await S.get('at')) || 0; st.bad = (await S.get('bad')) || []; build(); }
+  async function sync() {
+    if (st.busy || !st.cfg) { st.again = st.busy; return; }
+    st.busy = true; net();
+    var r = await C.sync(); st.busy = false; st.err = r.ok ? '' : r.err;
+    await reload(); quiet();
+    if (r.bad) alertBox('في تعديل متسجلش في الشيت. هتلاقيه في صفحة الإعدادات.');
+    if (r.more || st.again) { st.again = false; sync(); }
+  }
+
+  /* ---------- هيكل الصفحة ---------- */
+  function cur() { return stack[stack.length - 1]; }
+  function go(s) { cur().y = scrollY; stack.push(s); history.pushState({ n: stack.length }, ''); draw(); scrollTo(0, 0); }
+  function back() { history.back(); }
+  addEventListener('popstate', function () {
+    if (stack.length < 2) return;
+    if (dirty) { history.pushState({ n: stack.length }, ''); ask('تخرج من غير ما تحفظ؟', 'اللي كتبته هيضيع.', 'اخرج من غير حفظ', function () { dirty = false; history.back(); }, 'كمّل كتابة'); return; }
+    stack.pop(); draw(); scrollTo(0, cur().y || 0);
+  });
+  function quiet() { /* تحديث الشاشة من غير ما نقطع على حد بيكتب */
+    var c = cur(), t = document.activeElement;
+    if (!st.cfg || !st.me || FORM[c.v] || c.v === 'set' || document.querySelector('.mask')) { net(); return; }
+    if (t && t.id === 'q') { net(); if (t.value.trim()) results(t.value); else { var y = scrollY; draw(); scrollTo(0, y); var i = document.getElementById('q'); if (i) i.focus(); } return; }
+    var yy = scrollY; draw(); scrollTo(0, yy);
+  }
+  var FORM = { per: 1, fam: 1, newfam: 1, visit: 1, hello: 1, link: 1 };
+  function draw() {
+    dirty = false;
+    var v = !st.cfg ? 'link' : !st.me ? 'hello' : cur().v;
+    app.textContent = ''; document.documentElement.style.setProperty('--a', '#17324D');
+    VIEW[v](cur());
+  }
+  function page(title, body, o) {
+    o = o || {};
+    if (o.area) document.documentElement.style.setProperty('--a', color(o.area));
+    add(app, [h('header', { cls: 'top' }, h('div', {}, stack.length > 1 && btn('رجوع', 'back', back), h('h1', {}, title), o.gear && btn('الإعدادات', 'gear', function () { go({ v: 'set' }); }))),
+      h('div', { id: 'net', 'aria-live': 'polite' }), h('main', { cls: 'wrap' }, body)]);
+    net();
+  }
+  function net() {
+    var e = document.getElementById('net'); if (!e) return; e.textContent = '';
+    var n = self.DEMO ? 0 : st.q.length, w = count(n, 'تعديل واحد', 'تعديلين', 'تعديلات', 'تعديل'), off = !self.DEMO && !navigator.onLine || st.err === 'net', t, c = 'net';
+    if (st.err === 'code') { t = 'الرابط اتغير. اطلب الرابط الجديد من المسؤول.'; c += ' bad'; }
+    else if (n && off) { t = 'مفيش نت. تعديلاتك (' + n + ') محفوظة على الموبايل، وهتتبعت لوحدها أول ما النت يرجع.'; c += ' wait'; }
+    else if (n) { t = 'بيتبعت ' + w + '…'; c += ' wait'; }
+    else if (off) { t = 'مفيش نت. تقدر تشتغل عادي.'; c += ' wait'; }
+    else if (st.err) { t = 'هنحاول نبعت تاني بعد شوية.'; c += ' wait'; }
+    else t = self.DEMO ? 'نسخة تجربة بأسماء وهمية' : 'كل حاجة محفوظة';
+    add(e, h('div', { cls: c }, t));
+  }
+  var tt; function toast(m) { var o = document.querySelector('.toast'); if (o) o.remove(); var e = h('div', { cls: 'toast', role: 'status' }, m); document.body.appendChild(e); clearTimeout(tt); tt = setTimeout(function () { e.remove(); }, 2400); }
+  function ask(t, sub, yes, fn, no, red) {
+    var m = h('div', { cls: 'mask', role: 'dialog', 'aria-modal': 'true' }), x = function () { m.remove(); };
+    add(m, h('div', { cls: 'dlg' }, h('p', {}, t), sub && h('div', { cls: 'sub' }, sub), yes && btn(yes, 'btn ' + (red ? 'red' : ''), function () { x(); fn(); }), btn(no, 'btn line', x)));
+    document.body.appendChild(m); m.querySelector('.dlg button:last-child').focus();
+  }
+  function alertBox(t) { ask(t, '', '', null, 'تمام'); }
+  function plate(t) { t = t || '؟'; return h('div', { cls: 'plate' }, h('span', { cls: t.length > 4 ? 's' : '' }, t)); }
+  function visitTag(f) {
+    if (f.status && f.status !== 'ساكنين') return h('span', { cls: 'tag off' }, f.status);
+    return f.last ? h('span', { cls: 'tag ok' }, 'اتزاروا ' + ago(f.last)) : h('span', { cls: 'tag' }, 'لسه متزاروش');
+  }
+  function famRow(f, full, hit) {
+    return h('button', { type: 'button', cls: 'row', on: { click: function () { go({ v: 'family', fid: f.fid }); } } }, full && plate(f.house),
+      h('div', { cls: 't' }, h('b', {}, (hit && hit.name) || head(f).name), hit && hit !== head(f) && h('small', {}, 'أسرة ' + head(f).name),
+        full && h('small', {}, streetName(f.street)), h('small', {}, [flat(f), nPer(f.p.length)].filter(Boolean).join('، ')), visitTag(f)));
+  }
+
+  /* ---------- الشاشات ---------- */
+  var VIEW = {};
+  VIEW.link = function () {
+    var i = h('textarea', { cls: 'box', id: 'lk', rows: 3, dir: 'ltr' });
+    add(app, h('main', { cls: 'wrap hi' }, h('h1', {}, 'الافتقاد العام'), h('p', {}, 'افتح البرنامج من الرابط اللي اتبعتلك على الواتساب. لو الرابط معاك، الزقه هنا.'),
+      h('div', { cls: 'f' }, h('label', { for: 'lk' }, 'الرابط'), i),
+      btn('ادخل', 'btn', async function () { if (await useLink(i.value)) { draw(); sync(); } else alertBox('الرابط ده مش مظبوط. انسخه كامل من الرسالة.'); })));
+  };
+  VIEW.hello = function () {
+    var i = h('input', { cls: 'box', id: 'me', autocomplete: 'name' });
+    function ok() { var v = i.value.trim(); if (!v) { i.focus(); return; } st.me = v; S.set('me', v); if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {}); draw(); }
+    i.addEventListener('keydown', function (e) { if (e.key === 'Enter') ok(); });
+    add(app, h('main', { cls: 'wrap hi' }, h('h1', {}, 'أهلًا بيك في الافتقاد العام'), h('p', {}, 'اكتب اسمك مرة واحدة بس، عشان يتكتب جنب الزيارات اللي بتسجلها.'),
+      h('div', { cls: 'f' }, h('label', { for: 'me' }, 'اسمك'), i), btn('ابدأ', 'btn', ok)));
+  };
+  VIEW.home = function (c) {
+    var q = h('input', { cls: 'box', id: 'q', type: 'search', val: ar(c.q || ''), autocomplete: 'off', placeholder: 'مثال: مينا، أو ٠١٢٢', on: { input: function () { arabize(q); c.q = q.value; results(q.value); } } });
+    page('الافتقاد العام', [h('label', { cls: 'find', for: 'q' }, 'دوّر باسم أو تليفون أو شارع'), q, h('div', { id: 'res' })], { gear: true });
+    results(c.q || '');
+  };
+  function results(t) {
+    var e = document.getElementById('res'); if (!e) return; e.textContent = '';
+    var w = norm(t).split(' ').filter(Boolean);
+    if (!w.length) {
+      if (!st.snap) { add(e, h('div', { cls: 'empty' }, st.err === 'net' ? 'أول مرة بس محتاجة نت عشان الأسماء تنزل على الموبايل.' : 'الأسماء بتنزل على الموبايل. ثواني…')); return; }
+      add(e, h('h2', {}, 'اختار المنطقة'));
+      st.areas.forEach(function (a) {
+        var x = h('button', { type: 'button', cls: 'row area', style: '--a:' + color(a.id), on: { click: function () { go({ v: 'area', id: a.id }); } } }, plate(a.id), h('div', { cls: 't' }, h('b', {}, a.name), h('small', {}, nFam(a.fams.filter(function (f) { return f.p.length; }).length))));
+        add(e, x);
+      });
+      if (install) add(e, h('div', { cls: 'note', style: 'margin-top:1.4rem' }, 'حط البرنامج على شاشة الموبايل عشان تفتحه بضغطة.', btn('حطه على الشاشة', 'btn line', function () { install.prompt(); install = null; results(''); })));
+      else if (/iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone && !self.DEMO) add(e, h('div', { cls: 'note', style: 'margin-top:1.4rem' }, 'حط البرنامج على شاشة الآيفون: اضغط زرار المشاركة تحت، وبعدين «إضافة إلى الشاشة الرئيسية».'));
+      return;
+    }
+    var out = [], tight = norm(t).replace(/ /g, '');
+    st.areas.forEach(function (a) { a.fams.forEach(function (f) {
+      if (!f.p.length) return;
+      if (!(f.tight.indexOf(tight) >= 0 || w.every(function (x) { return f.hay.indexOf(x) >= 0; }))) return;
+      var hit = f.p.filter(function (p) { var s = norm(p.name + ' ' + p.phone + ' ' + p.phone2); return s.replace(/ /g, '').indexOf(tight) >= 0 || w.every(function (x) { return s.indexOf(x) >= 0; }); })[0];
+      out.push([hit && norm(hit.name).indexOf(w.join(' ')) === 0 ? 0 : hit ? 1 : 2, f, hit]);
+    }); });
+    out.sort(function (a, b) { return a[0] - b[0]; });
+    add(e, h('h2', {}, out.length ? 'لقينا ' + nFam(out.length) : 'مفيش حد بالاسم ده'));
+    if (!out.length) add(e, h('div', { cls: 'sub' }, 'جرب تكتب جزء من الاسم أو آخر أرقام التليفون.'));
+    out.slice(0, 40).forEach(function (o) { var r = famRow(o[1], true, o[2]); r.style.setProperty('--a', color(o[1].area)); add(e, r); });
+    if (out.length > 40) add(e, h('div', { cls: 'empty' }, 'دي أول 40 أسرة. اكتب اسم أطول عشان تلاقيه أسرع.'));
+  }
+  VIEW.area = function (c) {
+    var A = st.areas.filter(function (a) { return a.id === c.id; })[0]; if (!A) return page('المنطقة', []);
+    page(A.name, [h('h2', { style: 'margin-top:.3rem' }, 'اختار الشارع'), streets(A).map(function (s) {
+      var fs = s.fams.filter(function (f) { return f.p.length; }), v = fs.filter(function (f) { return f.last; }).length; if (!fs.length) return null;
+      return h('button', { type: 'button', cls: 'row', on: { click: function () { go({ v: 'street', id: A.id, k: s.k }); } } }, h('div', { cls: 't' }, h('b', {}, streetName(s.street)), s.parent && h('small', {}, 'متفرع من ' + s.parent), h('small', {}, nFam(fs.length) + (v ? '، اتزار منهم ' + v : ''))));
+    }), btn('ضيف أسرة في شارع جديد', 'btn line', function () { go({ v: 'newfam', id: A.id }); })], { area: A.id });
+  };
+  VIEW.street = function (c) {
+    var A = st.areas.filter(function (a) { return a.id === c.id; })[0], s = A && streets(A).filter(function (x) { return x.k === c.k; })[0];
+    if (!s) return page('الشارع', h('div', { cls: 'empty' }, 'مفيش أسر في الشارع ده.'), { area: c.id });
+    var m = {}, hs = [];
+    s.fams.filter(function (f) { return f.p.length; }).forEach(function (f) { if (!m[f.house]) { m[f.house] = []; hs.push(f.house); } m[f.house].push(f); });
+    hs.sort(function (a, b) { return num(a) - num(b) || a.localeCompare(b); });
+    page(streetName(s.street), [s.parent && h('div', { cls: 'sub' }, 'متفرع من ' + s.parent), hs.map(function (n) {
+      var fs = m[n].sort(function (a, b) { return (num(a.floor) % 99999) - (num(b.floor) % 99999); }), mk = fs.map(function (f) { return f.mark; }).filter(Boolean)[0];
+      return h('section', { cls: 'house' }, h('div', { cls: 'hd' }, plate(n), h('div', {}, h('b', {}, n ? 'منزل ' + n : 'رقم المنزل مش مكتوب'), mk && h('div', { cls: 'sub' }, mk))), fs.map(function (f) { return famRow(f); }));
+    }), btn('ضيف أسرة في الشارع ده', 'btn line', function () { go({ v: 'newfam', id: A.id, street: s.street, parent: s.parent }); })], { area: A.id });
+  };
+  VIEW.family = function (c) {
+    var f = st.fams[c.fid]; if (!f || !f.p.length) return page('الأسرة', h('div', { cls: 'empty' }, 'الأسرة دي مبقتش موجودة.'));
+    var vs = (st.vis[f.fid] || []).slice().sort(function (a, b) { return dkey(b.date) < dkey(a.date) ? -1 : 1; });
+    function d(l, v, ltr) { return v ? h('div', {}, h('dt', {}, l), h('dd', {}, ltr ? h('span', { cls: 'ltr' }, v) : v)) : null; }
+    page('أسرة ' + head(f).name, [
+      h('div', { cls: 'card' }, h('div', { cls: 'adr' }, plate(f.house), h('div', {}, h('h3', {}, streetName(f.street)), h('div', { cls: 'who' }, flat(f) || 'الدور مش مكتوب'), visitTag(f))),
+        h('dl', {}, d('علامة مميزة', f.mark), d('متفرع من', f.parent), d('تليفون البيت', f.land, 1), d('تاريخ الزواج', f.wed, 1), d('ملاحظات', f.fnote)),
+        h('div', { cls: 'acts' }, f.land && h('a', { cls: 'call', href: 'tel:' + f.land }, 'اتصل بالبيت'), btn('عدّل العنوان', '', function () { go({ v: 'fam', fid: f.fid }); }))),
+      btn('سجّل زيارة', 'btn sun', function () { go({ v: 'visit', fid: f.fid }); }),
+      h('h2', {}, nPer(f.p.length)),
+      f.p.map(function (p) {
+        var ph = [p.phone].concat(String(p.phone2).split('/')).map(function (x) { return west(x).replace(/\D/g, ''); }).filter(function (x) { return x.length > 5; });
+        var wa = ph.filter(function (x) { return /^01\d{9}$/.test(x); })[0], ag = age(p.birth);
+        return h('div', { cls: 'card' }, h('h3', {}, p.name), h('div', { cls: 'who' }, [p.role, ag].filter(Boolean).join('، ')),
+          h('dl', {}, ph.map(function (x) { return d('التليفون', x, 1); }), d('تاريخ الميلاد', p.birth, 1), d('الشغل', p.job), d('المؤهل', p.qual), d('أب الاعتراف', p.father), d('ملاحظات', p.pnote)),
+          h('div', { cls: 'acts' }, ph[0] && h('a', { cls: 'call', href: 'tel:' + ph[0] }, 'اتصل'), wa && h('a', { href: 'https://wa.me/2' + wa, target: '_blank', rel: 'noopener' }, 'واتساب'), btn('عدّل', '', function () { go({ v: 'per', fid: f.fid, pid: p.pid }); })));
+      }),
+      btn('ضيف فرد للأسرة', 'btn line', function () { go({ v: 'per', fid: f.fid }); }),
+      vs.length ? [h('h2', {}, 'الزيارات اللي فاتت'), vs.slice(0, 12).map(function (v) { return h('div', { cls: 'note' }, h('b', {}, h('span', { cls: 'ltr' }, v.date)), v.by && h('div', { cls: 'sub' }, 'مع ' + v.by), v.note && h('div', {}, v.note)); })] : null
+    ], { area: f.area });
+  };
+
+  /* ---------- النماذج ---------- */
+  var uid = 0;
+  function field(o, k, label, x) {
+    x = x || {}; var id = 'f' + (++uid), hint = h('div', { cls: 'hint' });
+    var i = x.area ? h('textarea', { cls: 'box', id: id, rows: 3 }) : h('input', { cls: 'box', id: id, inputmode: x.mode, dir: x.mode === 'tel' ? 'ltr' : null, style: x.mode === 'tel' ? 'text-align:right' : null, list: x.list, autocomplete: 'off' });
+    i.value = ar(o[k] || '');
+    function chk() { hint.textContent = x.check ? ar(x.check(i.value)) : ''; }
+    i.addEventListener('input', function () { arabize(i); o[k] = west(i.value); dirty = true; chk(); }); chk();
+    return h('div', { cls: 'f' }, h('label', { for: id }, label), i, x.list && h('datalist', { id: x.list }, x.opts.map(function (v) { return h('option', { value: v }); })), hint);
+  }
+  function chips(o, k, label, list, free) {
+    var w = h('div', { cls: 'chips', role: 'group', 'aria-label': label }), ex = h('div', { style: 'margin-top:.5rem' });
+    function dr() {
+      w.textContent = ''; ex.textContent = '';
+      list.forEach(function (v) { add(w, h('button', { type: 'button', cls: 'chip', 'aria-pressed': String(o[k] === v), on: { click: function () { o[k] = v; dirty = true; dr(); } } }, v)); });
+      if (free) {
+        var oth = o['_' + k] || (o[k] && list.indexOf(o[k]) < 0);
+        add(w, h('button', { type: 'button', cls: 'chip', 'aria-pressed': String(!!oth && list.indexOf(o[k]) < 0), on: { click: function () { o['_' + k] = 1; if (list.indexOf(o[k]) >= 0) o[k] = ''; dirty = true; dr(); ex.querySelector('input').focus(); } } }, 'غير كده'));
+        if (oth && list.indexOf(o[k]) < 0) { var i = h('input', { cls: 'box', 'aria-label': label, placeholder: 'اكتبها هنا', val: o[k] }); i.value = o[k]; i.addEventListener('input', function () { o[k] = i.value; dirty = true; }); add(ex, i); }
+      }
+    }
+    dr(); return h('div', { cls: 'f' }, h('div', { cls: 'lb' }, label), w, ex);
+  }
+  function datef(o, k, label) {
+    var v = String(o[k] || ''), m = v.match(/^(?:(?:(\d\d)\/)?(\d\d)\/)?(\d{4})$/), Y = new Date().getFullYear();
+    var ok = !v || (m && +m[3] >= 1915 && +m[3] <= Y);
+    function sel(name, from, to, val, rev) {
+      var s = h('select', { cls: 'box', 'aria-label': label + '، ' + name }, h('option', { value: '' }, name)); var a = [];
+      for (var i = from; i <= to; i++) a.push(i); if (rev) a.reverse();
+      a.forEach(function (n) { s.appendChild(h('option', { value: String(n) }, String(n))); }); s.value = val ? String(+val) : ''; s.addEventListener('change', upd); return s;
+    }
+    var hint = h('div', { cls: 'hint' }, ok ? '' : 'المكتوب دلوقتي «' + v + '» وفيه غلطة. اختار التاريخ الصح لو تعرفه.');
+    function upd() {
+      dirty = true; hint.textContent = '';
+      if (!y.value) { o[k] = d.value || mo.value ? null : ''; if (o[k] === null) hint.textContent = 'اختار السنة كمان.'; return; }
+      if (d.value && !mo.value) { o[k] = null; hint.textContent = 'اختار الشهر كمان.'; return; }
+      if (d.value && new Date(+y.value, mo.value - 1, +d.value).getDate() !== +d.value) { o[k] = null; hint.textContent = ar('الشهر ده مفيهوش يوم ' + d.value + '.'); return; }
+      o[k] = (d.value ? two(+d.value) + '/' : '') + (mo.value ? two(+mo.value) + '/' : '') + y.value;
+    }
+    var d = sel('اليوم', 1, 31, ok && m && m[1]), mo = sel('الشهر', 1, 12, ok && m && m[2]), y = sel('السنة', 1915, Y, ok && m && m[3], true);
+    return h('div', { cls: 'f' }, h('div', { cls: 'lb' }, label), h('div', { cls: 'three' }, d, mo, y), hint);
+  }
+  function tel(v) {
+    v = west(v).replace(/\D/g, ''); if (!v) return '';
+    if (/^01[0125]\d{8}$/.test(v) || /^02\d{8}$/.test(v)) return '';
+    if (/^01/.test(v)) return v.length < 11 ? 'الرقم ناقص ' + count(11 - v.length, 'رقم', 'رقمين', 'أرقام', 'رقم') : v.length > 11 ? 'الرقم زايد ' + count(v.length - 11, 'رقم', 'رقمين', 'أرقام', 'رقم') : 'راجع أول 3 أرقام';
+    return 'الموبايل بيبدأ بـ 01، والأرضي بيبدأ بـ 02';
+  }
+  function bar(t, fn) { var b = btn(t, 'btn', async function () { if (b.disabled) return; b.disabled = true; try { await fn(); } finally { b.disabled = false; } }); add(app, h('div', { cls: 'save' }, b)); }
+  function clean(o, keys) { var r = {}; keys.forEach(function (k) { var v = o[k]; if (v == null) return; v = String(v).replace(/\s+/g, ' ').trim(); v = west(v); if (k === 'phone' || k === 'land') v = v.replace(/[^\d]/g, '') || (v && v); r[k] = v; }); return r; }
+  function diff(o, was, keys) { var c = clean(o, keys), r = {}; Object.keys(c).forEach(function (k) { if (c[k] !== (was[k] || '')) r[k] = c[k]; }); return r; }
+  function halfDate(o) { return o.birth === null || o.wed === null; }
+  function done() { dirty = false; back(); }
+
+  function perFields(o) {
+    return [field(o, 'name', 'الاسم'), chips(o, 'role', 'صفته في الأسرة', ['زوج', 'زوجة', 'ابن', 'ابنة', 'أرمل', 'أرملة'], true),
+      field(o, 'phone', 'الموبايل', { mode: 'tel', check: tel }), datef(o, 'birth', 'تاريخ الميلاد'),
+      field(o, 'father', 'أب الاعتراف', { list: 'dl', opts: fatherList }), field(o, 'job', 'الشغل'), field(o, 'qual', 'المؤهل أو المرحلة الدراسية'),
+      field(o, 'phone2', 'تليفون تاني', { mode: 'tel' }), field(o, 'pnote', 'ملاحظات', { area: 1 })];
+  }
+  VIEW.per = function (c) {
+    var f = st.fams[c.fid], was = c.pid && f && f.p.filter(function (p) { return p.pid === c.pid; })[0];
+    if (!f || (c.pid && !was)) return page('الفرد', h('div', { cls: 'empty' }, 'الاسم ده مبقاش موجود.'));
+    var o = was ? Object.assign({}, was) : {};
+    page(was ? 'تعديل ' + was.name : 'فرد جديد', [perFields(o), was && btn('شيل الاسم ده من الأسرة', 'btn red', function () {
+      if (f.p.length < 2) { alertBox('ده آخر اسم في الأسرة. لو الأسرة نقلت، افتح «عدّل العنوان» واختار «عزلوا».'); return; }
+      ask('تشيل ' + was.name + '؟', 'الاسم هيتنقل لتاب المحذوفين في الشيت.', 'أيوه، شيله', async function () { if (await save({ t: 'del', pid: was.pid, fid: f.fid }, 'الاسم اتشال')) done(); }, 'لأ، سيبه', true);
+    })], { area: f.area });
+    bar('احفظ', async function () {
+      if (!String(o.name || '').trim()) { alertBox('اكتب الاسم الأول.'); return; }
+      if (halfDate(o)) { alertBox('كمّل تاريخ الميلاد، أو سيب التلات خانات فاضيين.'); return; }
+      if (was) { var ch = diff(o, was, C.PER); if (!Object.keys(ch).length || await save({ t: 'per', pid: was.pid, fid: f.fid, ch: ch }, 'اتحفظ')) done(); }
+      else if (await save({ t: 'add', fid: f.fid, pid: f.fid + '-' + rnd(), v: clean(o, C.PER) }, 'الاسم اتضاف')) done();
+    });
+  };
+  function adrFields(o, full) {
+    return [full && [field(o, 'street', 'اسم الشارع'), field(o, 'parent', 'متفرع من')], field(o, 'house', 'رقم المنزل'), field(o, 'floor', 'الدور'), field(o, 'apt', 'الشقة'), field(o, 'mark', 'علامة مميزة (جنب إيه؟)'), field(o, 'land', 'تليفون البيت الأرضي', { mode: 'tel', check: tel })];
+  }
+  VIEW.fam = function (c) {
+    var was = st.fams[c.fid], o = Object.assign({}, was);
+    page('العنوان والملاحظات', [chips(o, 'status', 'الأسرة دلوقتي', ['ساكنين', 'عزلوا', 'مسافرين']), field(o, 'fnote', 'ملاحظات', { area: 1 }), adrFields(o, true), datef(o, 'wed', 'تاريخ الزواج')], { area: was.area });
+    bar('احفظ', async function () {
+      if (halfDate(o)) { alertBox('كمّل تاريخ الزواج، أو سيب التلات خانات فاضيين.'); return; }
+      if (!String(o.street || '').trim()) { alertBox('اكتب اسم الشارع.'); return; }
+      var ch = diff(o, was, C.FAM); if (!Object.keys(ch).length || await save({ t: 'fam', fid: was.fid, ch: ch }, 'اتحفظ')) done();
+    });
+  };
+  VIEW.newfam = function (c) {
+    var o = { street: c.street || '', parent: c.parent || '', status: 'ساكنين', role: 'زوج' };
+    page('أسرة جديدة', [c.street && h('div', { cls: 'sub', style: 'margin-bottom:1rem' }, streetName(c.street)), adrFields(o, !c.street), h('h2', {}, 'أول فرد في الأسرة'),
+      field(o, 'name', 'الاسم'), chips(o, 'role', 'صفته في الأسرة', ['زوج', 'زوجة', 'ابن', 'ابنة', 'أرمل', 'أرملة'], true), field(o, 'phone', 'الموبايل', { mode: 'tel', check: tel }), h('div', { cls: 'sub' }, 'باقي الأسرة تضيفهم بعد الحفظ.')], { area: c.id });
+    bar('احفظ الأسرة', async function () {
+      if (!String(o.street).trim()) { alertBox('اكتب اسم الشارع.'); return; }
+      if (!String(o.name || '').trim()) { alertBox('اكتب اسم أول فرد في الأسرة.'); return; }
+      var fid = c.id + '-' + rnd();
+      if (await save({ t: 'newfam', area: c.id, fid: fid, pid: fid + '-01', v: clean(o, C.FAM.concat(C.PER)) }, 'الأسرة اتضافت')) { dirty = false; stack[stack.length - 1] = { v: 'family', fid: fid }; draw(); scrollTo(0, 0); }
+    });
+  };
+  VIEW.visit = function (c) {
+    var f = st.fams[c.fid], t = new Date(), y = new Date(t - 864e5), o = { d: 'النهارده', note: '' }, box = h('div', { cls: 'f' }), inp = h('input', { cls: 'box', type: 'date', 'aria-label': 'تاريخ الزيارة', max: t.getFullYear() + '-' + two(t.getMonth() + 1) + '-' + two(t.getDate()) });
+    var ch = chips(o, 'd', 'الزيارة كانت امتى؟', ['النهارده', 'امبارح', 'يوم تاني']);
+    ch.addEventListener('click', function () { box.textContent = ''; if (o.d === 'يوم تاني') add(box, inp); });
+    page('زيارة أسرة ' + head(f).name, [ch, box, field(o, 'note', 'حابب تكتب حاجة عن الزيارة؟', { area: 1 }), h('div', { cls: 'sub' }, 'هتتسجل باسم ' + st.me)], { area: f.area });
+    bar('سجّل الزيارة', async function () {
+      var d = o.d === 'النهارده' ? dstr(t) : o.d === 'امبارح' ? dstr(y) : inp.value && inp.value.split('-').reverse().join('/');
+      if (!d) { alertBox('اختار يوم الزيارة.'); return; }
+      if (dkey(d) > dkey(dstr(t))) { alertBox('اليوم ده لسه مجاش. اختار يوم فات.'); return; }
+      if (await save({ t: 'visit', fid: f.fid, vid: 'v' + rnd(), date: d, note: o.note.trim() }, 'الزيارة اتسجلت')) done();
+    });
+  };
+  VIEW.set = function () {
+    var o = { me: st.me }, k = localGet('k') || '1';
+    var nm = field(o, 'me', 'اسمك'); nm.querySelector('input').addEventListener('change', function () { var v = String(o.me).trim(); if (v) { st.me = v; S.set('me', v); toast('الاسم اتغير'); } dirty = false; });
+    nm.querySelector('input').addEventListener('input', function () { dirty = false; });
+    var w = h('div', { cls: 'chips' });
+    [['1', 'عادي'], ['1.18', 'كبير'], ['1.38', 'كبير جدًا']].forEach(function (z) { add(w, h('button', { type: 'button', cls: 'chip', 'aria-pressed': String(k === z[0]), on: { click: function () { localSet('k', z[0]); size(); draw(); } } }, z[1])); });
+    page('الإعدادات', [h('div', { cls: 'f' }, h('div', { cls: 'lb' }, 'حجم الكلام'), w), nm,
+      h('div', { cls: 'note' }, h('b', {}, 'آخر تحديث من الشيت'), h('div', {}, st.at ? new Date(st.at).toLocaleString('ar-EG-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short' }) : 'لسه'), btn('حدّث دلوقتي', 'btn line', function () { sync().then(function () { toast(st.err ? 'مفيش نت دلوقتي' : 'اتحدّث'); }); })),
+      st.bad.length ? [h('h2', {}, 'تعديلات متسجلتش'), st.bad.map(function (b) { var p = b.op || {}, v = p.ch || p.v || {}; return h('div', { cls: 'note' }, h('b', {}, b.msg), h('div', { cls: 'sub' }, [v.name, v.phone, p.date, p.note, v.fnote].filter(Boolean).join('، ') || 'كود ' + (p.pid || p.fid))); }), btn('شفتهم، امسحهم', 'btn line', function () { S.set('bad', []); st.bad = []; draw(); })] : null]);
+  };
+
+  /* ---------- البداية ---------- */
+  function localGet(k) { try { return localStorage.getItem('eftekad-' + k); } catch (e) { return null; } }
+  function localSet(k, v) { try { localStorage.setItem('eftekad-' + k, v); } catch (e) { self['_l' + k] = v; } }
+  function size() { document.documentElement.style.setProperty('--k', localGet('k') || self._lk || '1'); }
+  async function useLink(t) {
+    var m = String(t || '').match(/[#&]i=([\w-]+)\.(\w+)/); if (!m) return false;
+    var api = (self.EFTEKAD_API || 'https://script.google.com/macros/s/{id}/exec').replace('{id}', m[1]);
+    if (!st.cfg || st.cfg.api !== api) { await S.set('snap', null); st.snap = null; }
+    st.cfg = { api: api, code: m[2] }; await S.set('cfg', st.cfg); return true;
+  }
+  addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); install = e; if (st.cfg && st.me && cur().v === 'home' && !cur().q) quiet(); });
+  addEventListener('online', function () { st.err = ''; sync(); }); addEventListener('offline', net);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) sync(); });
+  setInterval(function () { if (!document.hidden && (st.q.length || Date.now() - st.at > 3e5)) sync(); }, 3e4);
+  if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', function () { reload().then(quiet); });
+  (async function () {
+    size();
+    try { st.cfg = await S.get('cfg'); st.me = (await S.get('me')) || ''; }
+    catch (e) { app.textContent = 'البرنامج مش قادر يحفظ على الموبايل ده. لو فاتح «تصفح خفي» اقفله وافتح الرابط تاني.'; return; }
+    if (await useLink(location.hash) && !/iPhone|iPad/.test(navigator.userAgent)) history.replaceState(null, '', location.pathname + location.search);
+    await reload(); draw(); sync();
+    if (navigator.serviceWorker && !self.DEMO) navigator.serviceWorker.register('sw.js').catch(function () {});
+  })();
+})();
