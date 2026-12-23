@@ -42,6 +42,7 @@ h2{font-size:1.1rem;font-weight:700;margin:1.6rem 0 .7rem}
 .house>.hd{display:flex;align-items:center;gap:.8rem;margin-bottom:.55rem}
 .house>.hd div:last-child{min-width:0}
 .tag{display:inline-block;border-radius:.45rem;padding:.05rem .5rem;font-size:.88rem;font-weight:600;background:var(--sunbg);color:#5C4100;margin-top:.25rem}
+.tag.no{background:#FBE3E1;color:#7C1610}.was{color:var(--soft);font-weight:400}.acts .no{border-color:var(--bad);color:var(--bad)}
 .tag.ok{background:var(--okbg);color:#12512E}.tag.off{background:#E4E9ED;color:var(--ink)}
 /* الأزرار */
 .btn{display:block;width:100%;text-align:center;border-radius:.9rem;padding:.8rem 1rem;min-height:3.4rem;font-weight:700;font-size:1.08rem;background:var(--a);color:#fff;margin-top:.7rem}

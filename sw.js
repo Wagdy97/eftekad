@@ -1,5 +1,5 @@
 importScripts('core.js');
-var V = 'eftekad-1';
+var V = 'eftekad-2';
 var FILES = ['./', 'index.html', 'core.js', 'app.js', 'style.css', 'ar.woff2', 'lat.woff2', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', function (e) {
