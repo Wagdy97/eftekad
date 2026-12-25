@@ -98,6 +98,8 @@
       f.hay = norm([f.street, f.parent, f.mark, f.house && 'منزل ' + f.house, f.fnote, f.land].concat(f.p.map(function (p) { return [p.name, p.phone, p.phone2, p.father].join(' '); })).join(' '));
       f.tight = f.hay.replace(/ /g, '');
     });
+    var Y = C.refDay();
+    Object.keys(pers).forEach(function (k) { var p = pers[k], f = fams[p.fid], x = C.stage(p.role, p.birth, f && f.wed, Y); p.stage = x.s; p.miss = x.miss; p.sex = C.gender(p.role); });
     st.areas = areas; st.fams = fams; st.vis = vis;
   }
   function head(f) { return f.p.filter(function (p) { return p.name && p.name !== 'الاسم غير مكتوب'; })[0] || f.p[0] || { name: '' }; }
@@ -144,7 +146,7 @@
     if (t && t.id === 'q') { net(); if (t.value.trim()) results(t.value); else { var y = scrollY; draw(); scrollTo(0, y); var i = document.getElementById('q'); if (i) i.focus(); } return; }
     var yy = scrollY; draw(); scrollTo(0, yy);
   }
-  var FORM = { per: 1, fam: 1, newfam: 1, visit: 1, user: 1, link: 1 };
+  var FORM = { per: 1, fam: 1, newfam: 1, visit: 1, user: 1, link: 1, fix: 1, rep: 1 };
   function draw() {
     dirty = false;
     var v = !st.cfg ? 'link' : cur().v;
@@ -217,6 +219,9 @@
         var x = h('button', { type: 'button', cls: 'row area', style: '--a:' + color(a.id), on: { click: function () { go({ v: 'area', id: a.id }); } } }, plate(a.id), h('div', { cls: 't' }, h('b', {}, a.name), h('small', {}, nFam(a.fams.filter(function (f) { return f.p.length; }).length))));
         add(e, x);
       }); }
+      add(e, h('div', { style: 'height:.7rem' })); add(e, btn('التقارير', 'btn', function () { go({ v: 'rep' }); }));
+      var ms = everyone().filter(function (x) { return x.p.miss.length; }).length;
+      if (ms) add(e, btn('محتاج استكمال (' + ms + ')', 'btn line', function () { go({ v: 'miss' }); }));
       if (st.boss) add(e, btn('الخدام والمجموعات', 'btn line', function () { go({ v: 'users' }); }));
       if (install) add(e, h('div', { cls: 'note', style: 'margin-top:1.4rem' }, 'حط البرنامج على شاشة الموبايل عشان تفتحه بضغطة.', btn('حطه على الشاشة', 'btn line', function () { install.prompt(); install = null; results(''); })));
       else if (/iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone && !self.DEMO) add(e, h('div', { cls: 'note', style: 'margin-top:1.4rem' }, 'حط البرنامج على شاشة الآيفون: اضغط زرار المشاركة تحت، وبعدين «إضافة إلى الشاشة الرئيسية».'));
@@ -269,7 +274,7 @@
       f.p.map(function (p) {
         var ph = [p.phone].concat(String(p.phone2).split('/')).map(function (x) { return west(x).replace(/\D/g, ''); }).filter(function (x) { return x.length > 5; });
         var wa = ph.filter(function (x) { return /^01\d{9}$/.test(x); })[0], ag = age(p.birth);
-        return h('div', { cls: 'card' }, h('h3', {}, p.name), h('div', { cls: 'who' }, [p.role, ag].filter(Boolean).join('، ')), p.wait && h('span', { cls: 'tag' }, p.wait),
+        return h('div', { cls: 'card' }, h('h3', {}, p.name), h('div', { cls: 'who' }, [p.role, ag].filter(Boolean).join('، ')), p.stage ? h('span', { cls: 'tag stage' }, p.stage) : h('button', { type: 'button', cls: 'tag no', on: { click: function () { go({ v: 'fix', pid: p.pid, fid: f.fid }); } } }, 'محتاج استكمال: ' + p.miss.join('، ')), p.wait && h('span', { cls: 'tag' }, p.wait),
           h('dl', {}, ph.map(function (x) { return d('التليفون', x, 1); }), d('تاريخ الميلاد', p.birth, 1), d('الشغل', p.job), d('المؤهل', p.qual), d('أب الاعتراف', p.father), d('ملاحظات', p.pnote)),
           h('div', { cls: 'acts' }, ph[0] && h('a', { cls: 'call', href: 'tel:' + ph[0] }, 'اتصل'), wa && h('a', { href: 'https://wa.me/2' + wa, target: '_blank', rel: 'noopener' }, 'واتساب'), btn('عدّل', '', function () { go({ v: 'per', fid: f.fid, pid: p.pid }); })));
       }),
@@ -395,6 +400,112 @@
     page('الإعدادات', [h('div', { cls: 'f' }, h('div', { cls: 'lb' }, 'حجم الكلام'), w), h('div', { cls: 'note' }, h('b', {}, st.me || '؟'), h('div', { cls: 'sub' }, st.boss ? 'مسؤول' : 'خادم')),
       h('div', { cls: 'note' }, h('b', {}, 'آخر تحديث من الشيت'), h('div', {}, st.at ? new Date(st.at).toLocaleString('ar-EG-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short' }) : 'لسه'), btn('حدّث دلوقتي', 'btn line', function () { sync().then(function () { toast(st.err ? 'مفيش نت دلوقتي' : 'اتحدّث'); }); })),
       st.bad.length ? [h('h2', {}, 'تعديلات متسجلتش'), st.bad.map(function (b) { var p = b.op || {}, v = p.ch || p.v || {}; return h('div', { cls: 'note' }, h('b', {}, b.msg), h('div', { cls: 'sub' }, [v.name, v.phone, p.date, p.note, v.fnote].filter(Boolean).join('، ') || 'كود ' + (p.pid || p.fid))); }), btn('شفتهم، امسحهم', 'btn line', function () { S.set('bad', []); st.bad = []; draw(); })] : null]);
+  };
+
+  /* ---------- التقارير والاستكمال ---------- */
+  function everyone() { var o = []; st.areas.forEach(function (a) { a.fams.forEach(function (f) { f.p.forEach(function (p) { o.push({ p: p, f: f, a: a }); }); }); }); return o; }
+  function multi(label, list, sel, cb) {
+    var w = h('div', { cls: 'chips', role: 'group', 'aria-label': label });
+    list.forEach(function (x) { add(w, h('button', { type: 'button', cls: 'chip', 'aria-pressed': String(sel.indexOf(x[0]) >= 0), on: { click: function (e) { var i = sel.indexOf(x[0]); if (i < 0) sel.push(x[0]); else sel.splice(i, 1); e.currentTarget.setAttribute('aria-pressed', String(i < 0)); cb(); } } }, x[1])); });
+    return h('div', { cls: 'f' }, h('div', { cls: 'lb' }, label), w);
+  }
+  function pick(label, o, k, list, cb) {
+    var id = 'f' + (++uid), i = h('select', { cls: 'box', id: id }, list.map(function (x) { return h('option', { value: x[0] }, x[1]); })); i.value = o[k]; i.addEventListener('change', function () { o[k] = i.value; cb(); });
+    return h('div', { cls: 'f' }, h('label', { for: id }, label), i);
+  }
+  var MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+  var R = null; function blank() { return { stages: [], sex: 'الكل', areas: [], street: '', father: '', month: '', from: '', to: '', live: 'الكل', cols: ['stage', 'age', 'birth', 'phone', 'addr'] }; }
+  function ageN(b) { var m = String(b).match(/^(?:(?:(\d\d)\/)?(\d\d)\/)?(\d{4})$/); if (!m) return null; var n = new Date(), y = n.getFullYear() - m[3]; if (m[2] && (n.getMonth() + 1 < +m[2] || (n.getMonth() + 1 === +m[2] && m[1] && n.getDate() < +m[1]))) y--; return y < 0 || y > 115 ? null : y; }
+  function match(x, skip) {
+    var p = x.p, f = x.f, a;
+    if (skip !== 'stages' && R.stages.length && R.stages.indexOf(p.stage) < 0) return false;
+    if (R.sex !== 'الكل' && p.sex !== (R.sex === 'ذكور' ? 'ذكر' : 'أنثى')) return false;
+    if (R.areas.length && R.areas.indexOf(x.a.id) < 0) return false;
+    if (R.street && f.street + '|' + f.parent !== R.street) return false;
+    if (R.father && p.father !== R.father) return false;
+    if (R.month) { var m = String(p.birth).match(/(?:^|\/)(\d\d)\/\d{4}$/); if (!m || +m[1] !== +R.month) return false; }
+    if (R.from !== '' || R.to !== '') { a = ageN(p.birth); if (a === null || (R.from !== '' && a < +R.from) || (R.to !== '' && a > +R.to)) return false; }
+    if (R.live === 'الساكنين بس' && f.status && f.status !== 'ساكنين') return false;
+    return true;
+  }
+  VIEW.rep = function () {
+    R = R || blank(); var all = everyone(), box = h('div'), b, more = h('details', { cls: 'more' }, h('summary', {}, 'اختيارات تانية'));
+    if (R.father || R.month || R.from || R.to || R.live !== 'الكل') more.open = true;
+    function live() { dirty = false; var n = all.filter(function (x) { return match(x); }).length; if (b) b.textContent = ar(n ? 'اعرض ' + count(n, 'اسم واحد', 'اسمين', 'أسماء', 'اسم') : 'مفيش أسماء بالاختيارات دي'); }
+    function part() {
+      box.textContent = '';
+      var only = R.areas.length === 1 ? R.areas[0] : st.areas.length === 1 ? st.areas[0].id : '', A = st.areas.filter(function (a) { return a.id === only; })[0];
+      if (!A) R.street = ''; else { var ss = streets(A).filter(function (s) { return s.fams.some(function (f) { return f.p.length; }); }); if (!ss.some(function (s) { return s.k === R.street; })) R.street = ''; add(box, pick('الشارع', R, 'street', [['', 'كل الشوارع']].concat(ss.map(function (s) { return [s.k, streetName(s.street) + (s.parent ? ' (من ' + s.parent + ')' : '')]; })), live)); }
+      live();
+    }
+    var cnt = {}; all.forEach(function (x) { if (match(x, 'stages')) cnt[x.p.stage] = (cnt[x.p.stage] || 0) + 1; });
+    var sex = chips(R, 'sex', 'النوع', ['الكل', 'ذكور', 'إناث']), lv = chips(R, 'live', 'السكن', ['الكل', 'الساكنين بس']);
+    sex.addEventListener('click', live); lv.addEventListener('click', live);
+    add(more, [pick('شهر الميلاد', R, 'month', [['', 'كل الشهور']].concat(MONTHS.map(function (m, i) { return [String(i + 1), m]; })), live), pick('أب الاعتراف', R, 'father', [['', 'الكل']].concat(fatherList.map(function (x) { return [x, x]; })), live),
+      h('div', { cls: 'two' }, field(R, 'from', 'السن من', { mode: 'numeric' }), field(R, 'to', 'لحد سن', { mode: 'numeric' })), lv]);
+    more.addEventListener('input', live);
+    function gs(t, a, z) { return multi(t, C.STAGES.slice(a, z).map(function (s) { return [s, s + ' (' + (cnt[s] || 0) + ')']; }), R.stages, live); }
+    page('التقارير', [h('p', { cls: 'sub', style: 'margin-bottom:1rem' }, 'اختار اللي عاوزه. اللي تسيبه من غير اختيار بيجيب الكل.'), gs('حضانة وابتدائي', 0, 4), gs('إعدادي', 4, 7), gs('ثانوي', 7, 10), gs('شباب وخريجين', 10, 12), gs('الاجتماعات', 12, 15), gs('الأرامل', 15, 17), sex,
+      st.areas.length > 1 && multi('المنطقة', st.areas.map(function (a) { return [a.id, a.name]; }), R.areas, part), box, more, btn('امسح الاختيارات', 'btn line', function () { R = blank(); draw(); scrollTo(0, 0); })]);
+    bar('', function () { if (all.some(function (x) { return match(x); })) go({ v: 'list' }); }); b = document.querySelector('.save .btn'); part();
+  };
+  var COLS = { stage: ['المرحلة', 18, function (x) { return x.p.stage || 'محتاج استكمال'; }], role: ['الصفة', 12, function (x) { return x.p.role; }], age: ['السن', 8, function (x) { var a = ageN(x.p.birth); return a === null ? '' : String(a); }], birth: ['تاريخ الميلاد', 14, function (x) { return x.p.birth; }], phone: ['التليفون', 16, function (x) { return x.p.phone || x.f.land; }],
+    addr: ['العنوان', 42, function (x) { return [streetName(x.f.street), x.f.house && 'منزل ' + x.f.house, flat(x.f)].filter(Boolean).join('، '); }], area: ['المنطقة', 20, function (x) { return x.a.name; }], father: ['أب الاعتراف', 20, function (x) { return x.p.father; }], job: ['الشغل', 20, function (x) { return x.p.job; }], qual: ['المؤهل', 20, function (x) { return x.p.qual; }], wed: ['تاريخ الزواج', 14, function (x) { return /^(زوج|زوجة)$/.test(x.p.role) ? x.f.wed : ''; }], last: ['آخر زيارة', 14, function (x) { return x.f.last; }] };
+  function repTitle() {
+    var t = R.stages.length ? (R.stages.length > 3 ? R.stages.length + ' مراحل' : C.STAGES.filter(function (s) { return R.stages.indexOf(s) >= 0; }).join('، ')) : 'كل المراحل', e = [];
+    if (R.sex !== 'الكل') e.push(R.sex); if (R.areas.length && R.areas.length < st.areas.length) e.push(R.areas.map(areaName).join(' و')); if (R.street) e.push(streetName(R.street.split('|')[0]));
+    if (R.father) e.push(R.father); if (R.month) e.push('مواليد ' + MONTHS[R.month - 1]); if (R.from !== '' || R.to !== '') e.push('السن' + (R.from !== '' ? ' من ' + R.from : '') + (R.to !== '' ? ' لحد ' + R.to : '')); if (R.live !== 'الكل') e.push(R.live);
+    return [t].concat(e).join(' - ');
+  }
+  VIEW.list = function (c) {
+    R = R || blank(); var l = everyone().filter(function (x) { return match(x); }).sort(function (a, b) { return norm(a.p.name).localeCompare(norm(b.p.name), 'ar'); }), t = repTitle();
+    var m = l.filter(function (x) { return x.p.sex === 'ذكر'; }).length, w = l.filter(function (x) { return x.p.sex === 'أنثى'; }).length, u = l.length - m - w, top = c.top || 60;
+    function ks() { return Object.keys(COLS).filter(function (k) { return R.cols.indexOf(k) >= 0; }); }
+    function file() {
+      var k = ks(), d = new Date(), nm = ('تقرير ' + t).replace(/[^\u0621-\u064a\w -]+/g, ' ').replace(/ +/g, ' ').slice(0, 70).trim() + ' ' + d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + '.xlsx';
+      var blob = self.makeXlsx('الافتقاد العام - ' + t + ' (' + l.length + ')', ['م', 'الاسم'].concat(k.map(function (x) { return COLS[x][0]; })), l.map(function (x, i) { return [String(i + 1), x.p.name].concat(k.map(function (q) { return COLS[q][2](x); })); }), [6, 32].concat(k.map(function (x) { return COLS[x][1]; })));
+      return new File([blob], nm, { type: blob.type });
+    }
+    function save1() { var f = file(), a = h('a', { href: URL.createObjectURL(f), download: f.name }); document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 6e4); toast('الملف بينزل على الموبايل'); }
+    var can = false; try { can = !!(navigator.canShare && navigator.canShare({ files: [new File(['x'], 'x.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] })); } catch (e) {}
+    function print1() {
+      var k = ks(), o = document.getElementById('print'); if (o) o.remove();
+      o = h('div', { id: 'print' }, h('h1', {}, 'الافتقاد العام'), h('p', {}, t + ' - العدد ' + l.length + ' - ' + dstr(new Date())), h('table', {}, h('thead', {}, h('tr', {}, ['م', 'الاسم'].concat(k.map(function (x) { return COLS[x][0]; })).map(function (x) { return h('th', {}, x); }))),
+        h('tbody', {}, l.map(function (x, i) { return h('tr', {}, h('td', {}, String(i + 1)), h('td', {}, x.p.name), k.map(function (q) { return h('td', {}, /birth|phone|wed|last/.test(q) ? h('span', { cls: 'ltr' }, COLS[q][2](x)) : COLS[q][2](x)); })); }))));
+      document.body.appendChild(o); self.print();
+    }
+    page('التقرير', [h('div', { cls: 'card' }, h('h3', {}, t), h('div', { cls: 'who' }, [count(l.length, 'اسم واحد', 'اسمين', 'أسماء', 'اسم'), m && 'ذكور ' + m, w && 'إناث ' + w, u && 'من غير صفة ' + u].filter(Boolean).join('، ')),
+      h('div', { cls: 'acts' }, btn('نزّل Excel', 'call', save1), btn('PDF أو طباعة', '', print1), can && btn('ابعت الملف', '', function () { navigator.share({ files: [file()], title: t }).catch(function () {}); })),
+      h('details', { cls: 'more' }, h('summary', {}, 'الخانات اللي تظهر في الملف'), multi('', Object.keys(COLS).map(function (k) { return [k, COLS[k][0]]; }), R.cols, function () {}))),
+      l.slice(0, top).map(function (x) {
+        var a = age(x.p.birth), r = h('button', { type: 'button', cls: 'row', on: { click: function () { go({ v: 'family', fid: x.f.fid }); } } }, h('div', { cls: 't' }, h('b', {}, x.p.name), h('small', {}, [x.p.stage || 'محتاج استكمال', a].filter(Boolean).join('، ')), x.p.phone && h('small', {}, h('span', { cls: 'ltr' }, x.p.phone)), h('small', {}, COLS.addr[2](x)))); return r;
+      }), l.length > top && btn('اعرض كمان (' + (l.length - top) + ')', 'btn line', function () { c.top = top + 100; var y = scrollY; draw(); scrollTo(0, y); })]);
+  };
+  function missing(k, area) { return everyone().filter(function (x) { return (k ? x.p.miss.indexOf(k) >= 0 : x.p.miss.length) && (!area || x.a.id === area); }); }
+  VIEW.miss = function (c) {
+    var kinds = ['الصفة', 'تاريخ الزواج', 'تاريخ الميلاد']; c.k = c.k || kinds.filter(function (k) { return missing(k).length; })[0]; c.a = c.a || '';
+    var l = missing(c.k, c.a), top = c.top || 60;
+    function tabs(list, key) { return h('div', { cls: 'chips', style: 'margin-bottom:1rem' }, list.map(function (x) { return h('button', { type: 'button', cls: 'chip', 'aria-pressed': String(c[key] === x[0]), on: { click: function () { c[key] = x[0]; c.top = 0; draw(); } } }, x[1]); })); }
+    page('محتاج استكمال', [h('div', { cls: 'lb' }, 'إيه اللي ناقص؟'), tabs(kinds.map(function (k) { return [k, k + ' (' + missing(k, c.a).length + ')']; }), 'k'), st.areas.length > 1 && tabs([['', 'كل المناطق']].concat(st.areas.map(function (a) { return [a.id, a.name]; })), 'a'),
+      l.length ? l.slice(0, top).map(function (x) { return h('button', { type: 'button', cls: 'row', style: '--a:' + color(x.a.id), on: { click: function () { go({ v: 'fix', pid: x.p.pid, fid: x.f.fid, k: c.k, a: c.a }); } } }, plate(x.f.house), h('div', { cls: 't' }, h('b', {}, x.p.name), h('small', {}, [x.p.role, 'أسرة ' + head(x.f).name].filter(Boolean).join('، ')), h('small', {}, streetName(x.f.street)), h('span', { cls: 'tag' }, 'ناقص: ' + x.p.miss.join('، ')))); }) : h('div', { cls: 'empty' }, 'مفيش حاجة ناقصة هنا.'),
+      l.length > top && btn('اعرض كمان (' + (l.length - top) + ')', 'btn line', function () { c.top = top + 100; var y = scrollY; draw(); scrollTo(0, y); })]);
+  };
+  VIEW.fix = function (c) {
+    var f = st.fams[c.fid], p = f && f.p.filter(function (x) { return x.pid === c.pid; })[0]; if (!p) return page('استكمال', h('div', { cls: 'empty' }, 'الاسم ده مبقاش موجود.'));
+    var o = Object.assign({}, p), w = { wed: f.wed }, wb = h('div'), couple, ss;
+    function nxt(skip) { var l = missing(c.k, c.a), i = l.map(function (x) { return x.p.pid; }).indexOf(p.pid); return l.slice(i + 1).concat(l.slice(0, Math.max(i, 0))).filter(function (x) { return x.p.pid !== p.pid && !(c.seen || []).some(function (s) { return s === x.p.pid; }); })[0]; }
+    function wed() { couple = /^(زوج|زوجة)$/.test(o.role); if (couple && !wb.firstChild) add(wb, datef(w, 'wed', 'تاريخ الزواج')); if (!couple) { wb.textContent = ''; w.wed = f.wed; } }
+    ss = chips(o, 'role', 'صفته في الأسرة', ['زوج', 'زوجة', 'ابن', 'ابنة', 'أرمل', 'أرملة'], true); ss.addEventListener('click', wed); wed();
+    function step() { dirty = false; var n = c.k && nxt(); if (n) { stack[stack.length - 1] = { v: 'fix', pid: n.p.pid, fid: n.f.fid, k: c.k, a: c.a, seen: (c.seen || []).concat(p.pid) }; draw(); scrollTo(0, 0); } else back(); }
+    page(p.name, [h('div', { cls: 'note' }, h('b', {}, 'أسرة ' + head(f).name), h('div', { cls: 'sub' }, COLS.addr[2]({ f: f })), h('div', { cls: 'sub' }, 'معاه في الأسرة: ' + (f.p.filter(function (x) { return x !== p; }).map(function (x) { return x.name + (x.role ? ' (' + x.role + ')' : ''); }).join('، ') || 'لوحده')), p.phone && h('a', { cls: 'btn line', href: 'tel:' + p.phone }, 'اتصل واسأله')),
+      ss, datef(o, 'birth', 'تاريخ الميلاد'), wb, /^زوجة ./.test(p.role) && p.miss.indexOf('تاريخ الزواج') >= 0 && h('div', { cls: 'hint' }, 'تاريخ الزواج هنا بتاع الأب والأم. ضيف الابن وزوجته كأسرة لوحدهم عشان يبقى ليهم تاريخ.'), c.k && btn('عدّيه، هات اللي بعده', 'btn line', step)], { area: f.area });
+    bar(c.k ? 'احفظ وهات اللي بعده' : 'احفظ', async function () {
+      if (o.birth === null || w.wed === null) { alertBox('كمّل التاريخ، أو سيب التلات خانات فاضيين.'); return; }
+      var a = diff(o, p, ['role', 'birth']), z = couple ? diff(w, f, ['wed']) : {};
+      if (Object.keys(a).length && !await save({ t: 'per', pid: p.pid, fid: f.fid, ch: a }, 'اتحفظ')) return;
+      if (Object.keys(z).length && !await save({ t: 'fam', fid: f.fid, ch: z }, 'اتحفظ')) return;
+      step();
+    });
   };
 
   /* ---------- الموافقات والخدام ---------- */
