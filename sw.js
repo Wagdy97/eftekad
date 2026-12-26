@@ -1,6 +1,6 @@
 importScripts('core.js');
-var V = 'eftekad-3';
-var FILES = ['./', 'index.html', 'core.js', 'app.js', 'xlsx.js', 'style.css', 'ar.woff2', 'lat.woff2', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+var V = 'eftekad-4';
+var FILES = ['./', 'index.html', 'core.js', 'app.js', 'xlsx.js', 'map.js', 'map.png', 'style.css', 'ar.woff2', 'lat.woff2', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(V).then(function (c) {

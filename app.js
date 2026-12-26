@@ -137,11 +137,28 @@
   function back() { history.back(); }
   addEventListener('popstate', function () {
     if (stack.length < 2) return;
-    if (dirty) { history.pushState({ n: stack.length }, ''); ask('تخرج من غير ما تحفظ؟', 'اللي كتبته هيضيع.', 'اخرج من غير حفظ', function () { dirty = false; history.back(); }, 'كمّل كتابة'); return; }
+    if (dirty) { history.pushState({ n: stack.length }, ''); if (!document.querySelector('.mask')) ask('تخرج من غير ما تحفظ؟', 'اللي كتبته هيضيع.', 'اخرج من غير حفظ', function () { dirty = false; history.back(); }, 'كمّل كتابة'); return; }
     stack.pop(); draw(); scrollTo(0, cur().y || 0);
   });
+  /* سحبة من الشمال لليمين بترجع خطوة. جوه الخريطة من طرف الشاشة بس */
+  var sw = null, popped = 0;
+  addEventListener('popstate', function () { popped = Date.now(); });
+  addEventListener('touchstart', function (e) {
+    var t = e.touches[0], el = e.target; sw = null;
+    if (e.touches.length > 1 || stack.length < 2 || document.querySelector('.mask') || !el.closest || el.closest('input,textarea,select')) return;
+    if (el.closest('.mapbox') && t.clientX > 36) return;
+    if (t.clientX < 20 && /iPhone|iPad/.test(navigator.userAgent)) return; /* الآيفون بيرجع لوحده من الطرف */
+    sw = { x: t.clientX, y: t.clientY, t: Date.now() };
+  }, { passive: true });
+  addEventListener('touchmove', function (e) { if (sw && (e.touches.length > 1 || Math.abs(e.touches[0].clientY - sw.y) > 60)) sw = null; }, { passive: true });
+  addEventListener('touchcancel', function () { sw = null; });
+  addEventListener('touchend', function (e) {
+    if (!sw) return; var t = e.changedTouches[0], dx = t.clientX - sw.x, dy = Math.abs(t.clientY - sw.y), ms = Date.now() - sw.t; sw = null;
+    if (dx > 75 && dy < dx * 0.5 && ms < 700 && Date.now() - popped > 500) back();
+  }, { passive: true });
   function quiet() { /* تحديث الشاشة من غير ما نقطع على حد بيكتب */
     var c = cur(), t = document.activeElement;
+    if (c.busy) { net(); return; }
     if (!st.cfg || FORM[c.v] || c.v === 'set' || document.querySelector('.mask')) { net(); return; }
     if (t && t.id === 'q') { net(); if (t.value.trim()) results(t.value); else { var y = scrollY; draw(); scrollTo(0, y); var i = document.getElementById('q'); if (i) i.focus(); } return; }
     var yy = scrollY; draw(); scrollTo(0, yy);
@@ -200,7 +217,7 @@
   };
   VIEW.home = function (c) {
     var q = h('input', { cls: 'box', id: 'q', type: 'search', val: ar(c.q || ''), autocomplete: 'off', placeholder: 'مثال: مينا، أو ٠١٢٢', on: { input: function () { arabize(q); c.q = q.value; results(q.value); } } });
-    page('الافتقاد العام', [h('label', { cls: 'find', for: 'q' }, 'دوّر باسم أو تليفون أو شارع'), q, h('div', { id: 'res' })], { gear: true });
+    page('الافتقاد العام', [tabs(0), h('label', { cls: 'find', for: 'q' }, 'دوّر باسم أو تليفون أو شارع'), q, h('div', { id: 'res' })], { gear: true });
     results(c.q || '');
   };
   function results(t) {
@@ -240,9 +257,118 @@
     out.slice(0, 40).forEach(function (o) { var r = famRow(o[1], true, o[2]); r.style.setProperty('--a', color(o[1].area)); add(e, r); });
     if (out.length > 40) add(e, h('div', { cls: 'empty' }, 'دي أول 40 أسرة. اكتب اسم أطول عشان تلاقيه أسرع.'));
   }
+  /* ---------- الخريطة ---------- */
+  function tabs(on) {
+    return h('div', { cls: 'tabs' }, h('button', { type: 'button', 'aria-pressed': String(!on), on: { click: function () { if (on) back(); } } }, 'الأسر'),
+      h('button', { type: 'button', 'aria-pressed': String(!!on), on: { click: function () { if (!on) go({ v: 'map' }); } } }, 'الخريطة'));
+  }
+  function bare(s) { return norm(s).replace(/(\d)([^\d ])/g, '$1 $2').replace(/([^\d ])(\d)/g, '$1 $2').replace(/^(حاره|شارع|عطفه) ?/, ''); }
+  function live(s) { return s.fams.filter(function (f) { return f.p.length; }); }
+  function place(A) { /* كل شارع في الشيت مكانه فين على الخريطة */
+    var on = [], off = [];
+    streets(A).forEach(function (s) {
+      if (!live(s).length) return;
+      var n = bare(s.street), c = self.MAP.streets.filter(function (e) { return e.a === A.id && [e.n].concat(e.al || []).some(function (x) { return bare(x) === n; }); });
+      if (c.length > 1) { var t = c.filter(function (e) { return e.p && bare(s.parent).indexOf(bare(e.p)) >= 0; }); c = t.length ? t : c; }
+      if (!n || !c.length) { off.push(s); return; }
+      var o = on.filter(function (x) { return x.e === c[0]; })[0]; if (!o) on.push(o = { e: c[0], s: [] }); o.s.push(s);
+    });
+    return { on: on, off: off };
+  }
+  function houses(s) {
+    var m = {}, l = []; live(s).forEach(function (f) { if (!m[f.house]) { m[f.house] = 1; l.push(f.house); } });
+    return l.sort(function (a, b) { return num(a) - num(b) || a.localeCompare(b); });
+  }
+  function svg(t, a) { var e = document.createElementNS('http://www.w3.org/2000/svg', t); Object.keys(a).forEach(function (k) { e.setAttribute(k, a[k]); }); for (var i = 2; i < arguments.length; i++) if (arguments[i]) e.appendChild(arguments[i]); return e; }
+  function short(n) { if (!n) return '؟'; if (n.length < 6) return n; var m = n.match(/\d+/); return m ? m[0] : '•'; }
+  var pen = document.createElement('canvas').getContext('2d');
+  function wide(t, b) { pen.font = (b || 700) + ' 100px Alex, Tahoma, Arial, sans-serif'; return pen.measureText(ar(t)).width / 100; }
+  function strip(o) { /* الشارع بنفس لونه: اسمه وجنبه أرقام البيوت */
+    var e = o.e, w = e.r[2], ht = e.r[3], red = e.c === '#FF0000', all = [], n = e.n, big = 0, take = [], x = 0, y = 0;
+    o.s.forEach(function (s) { houses(s).forEach(function (q) { q = short(q); if (all.indexOf(q) < 0) all.push(q); }); });
+    function cw(q, b) { return b ? Math.max(6, wide(q, 800) * 8 + 3.6) + 0.8 : Math.max(6, wide(q, 800) * 6 + 2.2) + 0.8; }
+    var nl = wide(n), fs = Math.min(7.4, ((e.v ? ht * 0.6 : w * 0.56) - 5) / nl), nw = nl * fs + 5, W = e.v ? w - 1 : w - nw - 3, H = e.v ? ht - nw - 1 : ht - 1;
+    function fit(b, l) { var rh = b ? 12.6 : 8.4; x = 0; y = rh; return l.every(function (q) { var c = cw(q, b); if (c > W) return false; if (x + c > W) { x = 0; y += rh; } x += c; return y <= H; }); }
+    if (fit(1, all)) { big = 1; take = all; }
+    else if (fit(0, all)) take = all;
+    else { for (var i = all.length - 1; i > 0; i--) { take = all.slice(0, i).concat('+' + (all.length - i)); if (fit(0, take)) break; } if (i <= 0) take = []; }
+    if (!take.length) { take = [String(all.length)]; }
+    return h('button', { type: 'button', cls: 'st' + (e.v ? ' v' : '') + (big ? ' big' : '') + (red ? ' red' : ''), 'aria-label': ar(streetName(n) + '، ' + nFam(o.n)), style: 'left:' + e.r[0] + 'px;top:' + e.r[1] + 'px;width:' + w + 'px;height:' + ht + 'px;background:' + e.c },
+      h('span', { cls: 'nm', style: (e.v ? 'height:' : 'width:') + nw + 'px;font-size:' + fs + 'px' }, n), h('span', { cls: 'ns' }, take.map(function (q) { return h('i', {}, q); })));
+  }
+  VIEW.map = function (c) {
+    var M = self.MAP, A = c.id && st.areas.filter(function (a) { return a.id === c.id; })[0];
+    if (A && M.zones[A.id]) return areaMap(c, A, M);
+    var g = svg('svg', { viewBox: '0 0 ' + M.w + ' ' + M.h, 'class': 'zones' }), rows = [];
+    Object.keys(M.zones).forEach(function (id) {
+      var z = M.zones[id], a = st.areas.filter(function (x) { return x.id === id; })[0], col = a ? color(id) : '#5E6B77', open = function () { if (a) go({ v: 'map', id: id }); else toast(st.boss ? 'المجموعة دي لسه بياناتها ما اتضافتش' : 'المجموعة دي مش عندك'); };
+      var t = svg('text', { x: z.f[0], y: z.f[1] + 24, 'text-anchor': 'middle', 'font-size': 68, 'font-weight': 800, fill: a ? '#fff' : '#5E6B77' }); t.textContent = ar(id);
+      var e = svg('g', { 'class': a ? 'zn' : 'zn no' }, svg('polygon', { points: z.p.join(' '), fill: col, 'fill-opacity': a ? 0.2 : 0.42, stroke: col, 'stroke-width': 5, 'stroke-linejoin': 'round' }), svg('circle', { cx: z.f[0], cy: z.f[1], r: 52, fill: a ? col : '#fff', stroke: a ? '#fff' : col, 'stroke-width': 5 }), t);
+      e.addEventListener('click', open); g.appendChild(e);
+      if (a) rows.push(h('button', { type: 'button', cls: 'row area', style: '--a:' + col, on: { click: open } }, plate(id), h('div', { cls: 't' }, h('b', {}, a.name), h('small', {}, nFam(a.fams.filter(function (f) { return f.p.length; }).length)))));
+    });
+    var no = Object.keys(M.zones).filter(function (id) { return !st.areas.some(function (a) { return a.id === id; }); });
+    page('خريطة دار السلام', [tabs(1), h('div', { cls: 'sub', style: 'margin-bottom:.6rem' }, 'اضغط على المنطقة عشان تكبر.'), h('div', { cls: 'whole' }, h('img', { src: 'map.png', alt: 'خريطة دار السلام', width: M.w, height: M.h }), g),
+      h('div', { style: 'height:1rem' }), rows, st.boss && no.length ? h('div', { cls: 'note' }, 'لسه ما اتضافتش: مجموعة ' + no.join(' و') + '. أول ما الشيت بتاعها يتضاف هتفتح هنا لوحدها.') : null]);
+  };
+  function areaMap(c, A, M) {
+    var z = M.zones[A.id], P = place(A), pts = z.p, d = 'M0 0H' + M.w + 'V' + M.h + 'H0Z M' + pts.slice(0, 2).join(' ');
+    for (var i = 2; i < pts.length; i += 2) d += 'L' + pts[i] + ' ' + pts[i + 1];
+    var sheet = h('div', {}), stage = h('div', { cls: 'stage', style: 'width:' + M.w + 'px;height:' + M.h + 'px' }, h('img', { src: 'map.png', alt: '', width: M.w, height: M.h, draggable: 'false' }), svg('svg', { viewBox: '0 0 ' + M.w + ' ' + M.h, 'class': 'dim' }, svg('path', { d: d + 'Z', 'fill-rule': 'evenodd', fill: '#EEF2F5', 'fill-opacity': 0.72 })));
+    P.on.forEach(function (o) {
+      o.n = o.s.reduce(function (t, s) { return t + live(s).length; }, 0);
+      var b = strip(o); if (c.sel === o.e.r.join()) b.classList.add('on');
+      b.addEventListener('click', function () { if (moved) return; show(o, b); }); add(stage, b); o.b = b;
+    });
+    var zb = h('div', { cls: 'zoom' }, h('button', { type: 'button', 'aria-label': 'كبّر', on: { click: function () { zoom(1.5); } } }, '+'), h('button', { type: 'button', 'aria-label': 'صغّر', on: { click: function () { zoom(1 / 1.5); } } }, '−'));
+    var box = h('div', { cls: 'mapbox' }, stage);
+    page(A.name, [h('div', { cls: 'mhint' }, h('div', { cls: 'sub' }, 'الأرقام دي أرقام البيوت. حرّك الخريطة بصباعك، واضغط على الشارع عشان تفتحه.'), zb), box,
+      P.off.length ? [h('h2', {}, 'شوارع مكانها مش واضح على الخريطة'), P.off.map(function (s) { return h('button', { type: 'button', cls: 'row', on: { click: function () { go({ v: 'street', id: A.id, k: s.k }); } } }, h('div', { cls: 't' }, h('b', {}, s.street ? streetName(s.street) : 'الشارع مش مكتوب'), s.parent && h('small', {}, 'متفرع من ' + s.parent), h('small', {}, nFam(live(s).length)))); })] : null, sheet], { area: A.id });
+    var BW = box.clientWidth, BH = box.clientHeight, b = z.b, lo = Math.min(BW / b[2], BH / b[3]) * 0.96, hi = 7, moved = false, pt = {}, was = null;
+    function put() {
+      c.z = Math.max(lo, Math.min(hi, c.z));
+      function lim(p, B, o, s, more) { var a = B - (o + s) * c.z - 10, e = -o * c.z + 10; if (a > e) a = e = (a + e) / 2; return Math.max(a - more, Math.min(e, p)); }
+      c.px = lim(c.px, BW, b[0], b[2], 0); c.py = lim(c.py, BH, b[1], b[3], c.sel ? innerHeight * 0.55 : 0);
+      stage.style.transform = 'translate(' + c.px + 'px,' + c.py + 'px) scale(' + c.z + ')';
+    }
+    function zoom(k, x, y) { if (x == null) { x = BW / 2; y = BH / 2; } var n = Math.max(lo, Math.min(hi, c.z * k)); k = n / c.z; c.px = x - (x - c.px) * k; c.py = y - (y - c.py) * k; c.z = n; put(); }
+    c.busy = false; if (!c.z) { /* بنبدأ من أول شارع فيه ناس، وبحجم يتقري */
+      c.z = Math.max(BW / b[2] * 0.97, 1.55); var f = P.on.filter(function (o) { return !o.e.v; }).sort(function (p, q) { return p.e.r[1] - q.e.r[1] || q.e.r[0] - p.e.r[0]; })[0];
+      c.py = -((f ? f.e.r[1] : b[1]) - 14) * c.z; c.px = f ? BW / 2 - (f.e.r[0] + f.e.r[2] / 2) * c.z : -b[0] * c.z;
+    }
+    put();
+    var sel = P.on.filter(function (o) { return o.e.r.join() === c.sel; })[0]; if (sel) show(sel, sel.b, true);
+    function ids() { return Object.keys(pt); }
+    function mid() { var k = ids(), r = box.getBoundingClientRect(), p = pt[k[0]], q = pt[k[1]] || p; return { x: (p.x + q.x) / 2 - r.left, y: (p.y + q.y) / 2 - r.top, d: Math.hypot(p.x - q.x, p.y - q.y) }; }
+    box.addEventListener('pointerdown', function (e) { if (!ids().length) { moved = false; box.sx = e.clientX; box.sy = e.clientY; } pt[e.pointerId] = { x: e.clientX, y: e.clientY }; was = mid(); c.busy = true; });
+    function mv(e) {
+      if (!pt[e.pointerId]) return;
+      if (!box.isConnected) { up(e); return; }
+      pt[e.pointerId] = { x: e.clientX, y: e.clientY }; var n = mid();
+      if (!moved && ids().length < 2 && Math.hypot(e.clientX - box.sx, e.clientY - box.sy) < 8) return;
+      moved = true; c.px += n.x - was.x; c.py += n.y - was.y; if (was.d > 10 && n.d > 10) zoom(n.d / was.d, n.x, n.y); else put(); was = n;
+    }
+    function up(e) { if (!pt[e.pointerId]) return; delete pt[e.pointerId]; if (ids().length) was = mid(); else c.busy = false; if (!box.isConnected) off(); }
+    function off() { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); }
+    if (areaMap.off) areaMap.off(); areaMap.off = off;
+    addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+    box.addEventListener('wheel', function (e) { e.preventDefault(); var r = box.getBoundingClientRect(); zoom(Math.pow(1.0015, -e.deltaY), e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+    function show(o, el, still) {
+      P.on.forEach(function (x) { x.b.classList.remove('on'); }); el.classList.add('on'); c.sel = o.e.r.join(); sheet.textContent = '';
+      add(sheet, h('div', { cls: 'pull' }, h('div', { cls: 'ph' }, h('b', {}, streetName(o.s[0].street)), btn('اقفل', '', function () { c.sel = ''; el.classList.remove('on'); sheet.textContent = ''; put(); })),
+        o.s.map(function (s) {
+          return h('div', {}, h('div', { cls: 'sub' }, [s.parent && 'متفرع من ' + s.parent, nFam(live(s).length)].filter(Boolean).join('، ')),
+            h('div', { cls: 'nums' }, houses(s).map(function (n) { return h('button', { type: 'button', 'aria-label': ar(n ? 'منزل ' + n : 'رقم المنزل مش مكتوب'), on: { click: function () { go({ v: 'street', id: A.id, k: s.k, house: n }); } } }, plate(n)); })),
+            btn('افتح الشارع كله', 'btn', function () { go({ v: 'street', id: A.id, k: s.k }); }));
+        })));
+      if (!still) { /* الشارع يفضل ظاهر فوق الورقة */
+        var r = el.getBoundingClientRect(), t = sheet.firstChild.getBoundingClientRect().top; if (r.bottom > t - 8) { c.py -= r.bottom - t + 40; put(); }
+      }
+    }
+  }
   VIEW.area = function (c) {
     var A = st.areas.filter(function (a) { return a.id === c.id; })[0]; if (!A) return page('المنطقة', []);
-    page(A.name, [h('h2', { style: 'margin-top:.3rem' }, 'اختار الشارع'), areaBody(A)], { area: A.id });
+    page(A.name, [self.MAP.zones[A.id] && btn('شوفها على الخريطة', 'btn line', function () { go({ v: 'map', id: A.id }); }), h('h2', {}, 'اختار الشارع'), areaBody(A)], { area: A.id });
   };
   function areaBody(A) {
     return [streets(A).map(function (s) {
@@ -258,8 +384,9 @@
     hs.sort(function (a, b) { return num(a) - num(b) || a.localeCompare(b); });
     page(streetName(s.street), [s.parent && h('div', { cls: 'sub' }, 'متفرع من ' + s.parent), hs.map(function (n) {
       var fs = m[n].sort(function (a, b) { return (num(a.floor) % 99999) - (num(b.floor) % 99999); }), mk = fs.map(function (f) { return f.mark; }).filter(Boolean)[0];
-      return h('section', { cls: 'house' }, h('div', { cls: 'hd' }, plate(n), h('div', {}, h('b', {}, n ? 'منزل ' + n : 'رقم المنزل مش مكتوب'), mk && h('div', { cls: 'sub' }, mk))), fs.map(function (f) { return famRow(f); }));
+      return h('section', { cls: 'house', 'data-n': n }, h('div', { cls: 'hd' }, plate(n), h('div', {}, h('b', {}, n ? 'منزل ' + n : 'رقم المنزل مش مكتوب'), mk && h('div', { cls: 'sub' }, mk))), fs.map(function (f) { return famRow(f); }));
     }), btn('ضيف أسرة في الشارع ده', 'btn line', function () { go({ v: 'newfam', id: A.id, street: s.street, parent: s.parent }); })], { area: A.id });
+    if (c.house != null) { var H = c.house, t = [].filter.call(document.querySelectorAll('.house'), function (x) { return x.getAttribute('data-n') === H; })[0]; c.house = null; if (t) setTimeout(function () { scrollTo(0, t.getBoundingClientRect().top + scrollY - document.querySelector('.top').offsetHeight - 12); }, 0); }
   };
   VIEW.family = function (c) {
     var f = st.fams[c.fid]; if (!f || !f.p.length) return page('الأسرة', h('div', { cls: 'empty' }, 'الأسرة دي مبقتش موجودة.'));
